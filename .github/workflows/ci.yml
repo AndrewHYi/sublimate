@@ -1,0 +1,36 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm run coverage
+      - run: npm run build && npm run test:pack
+      - run: npx --no-install playwright install --with-deps chromium firefox webkit
+      - run: npm run browser
+      - name: Benchmark head and base on this runner
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BENCH_REVISION: ${{ github.sha }}
+        run: |
+          set -eo pipefail
+          node e2e/benchmark.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          if git cat-file -e "$BASE_COMMIT:package.json" 2>/dev/null; then
+            base_dir="$RUNNER_TEMP/sublimate-base"
+            git worktree add --detach "$base_dir" "$BASE_COMMIT"
+            (cd "$base_dir" && npm ci && npm run build)
+            BENCH_REVISION="$BASE_COMMIT" node e2e/benchmark.mjs "$base_dir/dist" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Initial revision; no previous package to benchmark.' >> "$GITHUB_STEP_SUMMARY"
+          fi
