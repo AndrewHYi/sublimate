@@ -1,0 +1,43 @@
+{
+  "name": "sublimate",
+  "version": "0.1.0",
+  "description": "Browser multipart uploads with server-issued S3 part URLs",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AndrewHYi/sublimate.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "browser": "playwright test -c e2e/playwright.config.js",
+    "bench": "node e2e/benchmark.mjs",
+    "test:pack": "node e2e/pack.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.16.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2"
+  }
+}
