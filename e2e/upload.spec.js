@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { startFixture, runUpload } from './fixture.mjs';
 
 test('uploads cross-origin parts and returns the replayed backend completion XHR once', async ({ page }) => {
@@ -19,6 +20,18 @@ test('uploads cross-origin parts and returns the replayed backend completion XHR
     expect(fixture.metrics.commits).toBe(1);
     expect(fixture.metrics.completedParts).toEqual([1, 2]);
     expect(fixture.metrics.bytes).toBe(6 * 1024 ** 2 + 17);
+  } finally { await fixture.close(); }
+});
+
+test('sends the signed SHA-256 checksum on a cross-origin part PUT', async ({ page }) => {
+  const checksum = createHash('sha256').update(Buffer.alloc(17)).digest('base64');
+  const fixture = await startFixture({ checksums: [checksum] });
+  try {
+    const [result] = await runUpload(page, fixture, [17]);
+    expect(result.key).toBe('uploads/file-0');
+    expect(fixture.metrics.preflights).toBeGreaterThan(0);
+    expect(fixture.metrics.bytes).toBe(17);
+    expect(fixture.metrics.commits).toBe(1);
   } finally { await fixture.close(); }
 });
 

@@ -144,6 +144,40 @@ describe('Sublimate', () => {
     expect(api.calls.put[1].url).not.toBe(api.calls.put[0].url);
   });
 
+  it.each([true, false])('takes each checksum from its signed descriptor, including on refresh (%s)', async keepChecksum => {
+    const initial = 'A'.repeat(43) + '=';
+    const replacement = 'B'.repeat(42) + 'A=';
+    const refreshedChecksum = keepChecksum ? replacement : undefined;
+    api.handlers.sign = x => {
+      const refreshed = api.calls.sign.length > 1;
+      const checksum = refreshed ? refreshedChecksum : initial;
+      x.reply({ urls: x.payload.partNumbers.map(partNumber => ({
+        partNumber,
+        url: `https://bucket.test/${refreshed ? 'new' : 'old'}/${partNumber}`,
+        checksumSHA256: partNumber === 1 ? checksum : undefined,
+      })).reverse() });
+    };
+    const put = api.handlers.put;
+    let attempts = 0;
+    api.handlers.put = x => {
+      if (x.url.endsWith('/1')) {
+        attempts++;
+        if (attempts === 1) return x.reply('', 503);
+        if (attempts === 2) return x.reply('<Code>RequestExpired</Code>', 403);
+      }
+      put(x);
+    };
+    await client.add({ name: 'a', file: fileOfSize(part + 1) });
+    const header = 'x-amz-checksum-sha256';
+    expect(api.calls.put.filter(x => x.url.endsWith('/1')).map(x => [x.url, x.headers.get(header)])).toEqual([
+      ['https://bucket.test/old/1', initial],
+      ['https://bucket.test/old/1', initial],
+      ['https://bucket.test/new/1', keepChecksum ? replacement : undefined],
+    ]);
+    expect(api.calls.put.find(x => x.url.endsWith('/2'))?.headers.has(header)).toBe(false);
+    expect([...api.calls.start, ...api.calls.sign, ...api.calls.complete].every(x => !x.headers.has(header))).toBe(true);
+  });
+
   it.each([
     [403, '<Code>AccessDenied</Code><Message>Access Denied</Message>'],
     [403, '<Code>SignatureDoesNotMatch</Code>'],
@@ -220,6 +254,8 @@ describe('Sublimate', () => {
     ['sign', { urls: [] }, 'signing response'],
     ['sign', { urls: [0] }, 'url'],
     ['sign', { urls: [{ partNumber: 1, url: 1 }] }, 'url'],
+    ['sign', { urls: [{ partNumber: 1, url: 'https://bucket.test/1', checksumSHA256: null }] }, 'checksumSHA256'],
+    ['sign', { urls: [{ partNumber: 1, url: 'https://bucket.test/1', checksumSHA256: 'invalid' }] }, 'checksumSHA256'],
     ['complete', '{', 'JSON'],
   ] as const)('rejects malformed %s responses (%j)', async (route, body, error) => {
     api.handlers[route] = x => x.reply(body);

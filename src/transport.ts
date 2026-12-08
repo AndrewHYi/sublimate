@@ -24,14 +24,17 @@ export async function request(
   url: string,
   body: string | Blob,
   signal: AbortSignal,
-  progress?: (loaded: number) => void,
+  part?: { progress: (loaded: number) => void; checksumSHA256?: string },
 ): Promise<XMLHttpRequest> {
   signal.throwIfAborted();
   const xhr = new XMLHttpRequest();
   xhr.open(method, url);
   xhr.timeout = method === 'POST' ? 30_000 : 30 * 60_000;
   if (method === 'POST') xhr.setRequestHeader('Content-Type', 'application/json');
-  if (progress) xhr.upload.onprogress = (event) => progress(event.loaded);
+  if (part) {
+    if (part.checksumSHA256) xhr.setRequestHeader('x-amz-checksum-sha256', part.checksumSHA256);
+    xhr.upload.onprogress = (event) => part.progress(event.loaded);
+  }
 
   const abort = () => xhr.abort();
   signal.addEventListener('abort', abort);
