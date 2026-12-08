@@ -143,18 +143,27 @@ export class Sublimate {
         const xhr = await post('sign', { ...identity, partNumbers });
         const rows = field(JSON.parse(xhr.responseText), 'urls');
         if (!Array.isArray(rows) || rows.length !== partNumbers.length) throw new Error('Invalid signing response');
-        return partNumbers.map(n => textField(rows.find(row => field(row, 'partNumber') === n), 'url'));
+        return partNumbers.map(partNumber => {
+          const row = rows.find(row => field(row, 'partNumber') === partNumber);
+          const url = textField(row, 'url');
+          const checksumSHA256 = field(row, 'checksumSHA256');
+          if (checksumSHA256 !== undefined &&
+              (typeof checksumSHA256 !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(checksumSHA256))) {
+            throw new Error('Invalid backend response: expected base64 SHA-256 in checksumSHA256');
+          }
+          return { url, checksumSHA256 };
+        });
       };
 
       const parts: {partNumber: number; etag: string}[] = [];
       const count = Math.max(1, Math.ceil(file.size / partSize));
       for (let start = 1; start <= count; start += concurrency) {
         const numbers = Array.from({ length: Math.min(concurrency, count - start + 1) }, (_, i) => start + i);
-        const urls = await sign(numbers);
+        const signedParts = await sign(numbers);
         const batch = await Promise.all(numbers.map((partNumber, i) => this.#pool.run(signal, async () => {
           const offset = (partNumber - 1) * partSize;
           const blob = file.slice(offset, offset + partSize);
-          let url = urls[i];
+          let signed = signedParts[i];
           let highWater = 0;
           const update = (loaded: number) => {
             const delta = Math.min(blob.size, loaded) - highWater;
@@ -164,8 +173,8 @@ export class Sublimate {
             }
           };
           const xhr = await retry(async expired => {
-            if (expired) [url] = await sign([partNumber]);
-            return request('PUT', url, blob, signal, update);
+            if (expired) [signed] = await sign([partNumber]);
+            return request('PUT', signed.url, blob, signal, { progress: update, checksumSHA256: signed.checksumSHA256 });
           }, signal, warn);
           const etag = xhr.getResponseHeader('ETag');
           if (!etag) throw new Error('Missing ETag on part response. Expose ETag in the bucket CORS policy.');

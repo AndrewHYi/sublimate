@@ -72,6 +72,8 @@ The browser sends JSON by POST to the following paths below `endpoint`. Each upl
 
 Start and complete must support replay. A repeated start returns the original identity. A repeated complete for the identical manifest returns the committed key. Serialize abort with start and complete. An abort by request ID must also handle arrival before start so a delayed start cannot leave an orphaned upload. Treat repeated aborts of the same unfinished upload as successful after cleanup. Keep a lifecycle rule for abandoned multipart uploads because browsers can close before cleanup.
 
+Each signing response row can include an optional `checksumSHA256` containing the base64-encoded 32-byte SHA-256 digest of that part. When the signer binds this header to the URL, the browser sends its value as `x-amz-checksum-sha256` on the PUT. Allow that request header in bucket CORS. The server can retain these part checksums for multipart completion. [S3 UploadPart](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPart.html)
+
 Each signed URL must accept a PUT of the raw part body. Expose the S3 `ETag` response header to the browser and allow the application's origin and PUT in bucket CORS. The library preserves the ETag, including quotation marks, and submits parts in ascending order. Browser cookies apply to the same-origin control API. Configure a same-origin endpoint for session-cookie authentication.
 
 ## Part sizing and retries

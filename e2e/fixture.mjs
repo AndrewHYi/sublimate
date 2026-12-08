@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,7 @@ async function listen(handler) {
   };
 }
 
-export async function startFixture({ hideEtag = false, loseCompletion = false, dist = defaultDist } = {}) {
+export async function startFixture({ hideEtag = false, loseCompletion = false, checksums = [], dist = defaultDist } = {}) {
   const metrics = {
     bytes: 0, signBatches: [], commits: 0, completeRequests: 0,
     aborts: 0, completedParts: [], preflights: 0
@@ -33,7 +34,7 @@ export async function startFixture({ hideEtag = false, loseCompletion = false, d
     if (req.method === 'OPTIONS') {
       metrics.preflights++;
       res.setHeader('Access-Control-Allow-Methods', 'PUT');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-amz-checksum-sha256');
       res.writeHead(204).end();
       return;
     }
@@ -44,7 +45,16 @@ export async function startFixture({ hideEtag = false, loseCompletion = false, d
       return;
     }
     let bytes = 0;
-    for await (const chunk of req) bytes += chunk.length;
+    const expected = checksums[Number(number) - 1];
+    const digest = expected && createHash('sha256');
+    for await (const chunk of req) {
+      bytes += chunk.length;
+      digest?.update(chunk);
+    }
+    if (expected && (req.headers['x-amz-checksum-sha256'] !== expected || digest.digest('base64') !== expected)) {
+      res.writeHead(400).end('Incorrect part checksum');
+      return;
+    }
     metrics.bytes += bytes;
     const etag = '"' + number + '-' + bytes + '"';
     session.parts.set(Number(number), etag);
@@ -80,7 +90,10 @@ export async function startFixture({ hideEtag = false, loseCompletion = false, d
         metrics.signBatches.push(body.partNumbers);
         json({ urls: body.partNumbers.map(partNumber => {
           session.signed.add(partNumber);
-          return { partNumber, url: bucket.origin + '/' + body.uploadId + '/' + partNumber };
+          return {
+            partNumber, url: bucket.origin + '/' + body.uploadId + '/' + partNumber,
+            checksumSHA256: checksums[partNumber - 1],
+          };
         }) });
         break;
       case '/api/complete':
