@@ -2,9 +2,17 @@
 
 Sublimate uploads browser `File` objects directly to S3. Your upload API authorizes the key and uses its own AWS credentials to create a multipart upload, sign parts and complete it. Each signing task can use its own temporary credentials because the browser sends the complete URL issued for each part. The package ships ES modules, TypeScript declarations and zero runtime dependencies.
 
+## Install
+
+From your browser app's project directory, install the revision used by the Fargate demo. Use Git, Node.js 24 and npm. The Git install builds the ES module and TypeScript declarations. Commit the resulting lockfile so the rest of your team can run `npm ci`.
+
+```sh
+npm install 'git+https://github.com/AndrewHYi/sublimate.git#e6782b503b842f99d9c0de0804e744e744e050f7'
+```
+
 ## Upload a file
 
-Before the first npm release, use the exact Git revision pinned in the [demo package](https://github.com/AndrewHYi/sublimate-fargate-demo/blob/main/package.json).
+Point `endpoint` at your own [multipart upload API](#upload-api). The example uses `/api/uploads`, so its signing route is `POST /api/uploads/sign`. Pass a browser `File`, for example the file selected in a file input, to `upload(file)`.
 
 ```ts
 import { Sublimate } from 'sublimate';
